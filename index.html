@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Balança</title>
+<meta name="theme-color" content="#0b0d12">
+<meta name="description" content="Balança corporal via Bluetooth, sem app ruim e sem propaganda.">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0d12;
+    --card: #14171e;
+    --card2: #191d25;
+    --line: #232833;
+    --txt: #e8eaed;
+    --muted: #9aa3ad;
+    --dim: #6b7280;
+    --accent: #5aa2f7;
+    --accent2: #7c5cff;
+    --good: #34d399;
+    --bad: #f87171;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; max-width: 30rem; padding: 1.2rem 1rem 3rem;
+    font: 16px/1.45 system-ui, -apple-system, sans-serif;
+    background:
+      radial-gradient(50rem 18rem at 50% -6rem, rgba(90,162,247,.14), transparent 60%),
+      var(--bg);
+    color: var(--txt);
+  }
+  header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-bottom: .2rem; }
+  h1 { font-size: 1.3rem; margin: 0; letter-spacing: -.02em; }
+  h1 span { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  button {
+    font: inherit; font-weight: 600; border: 0; border-radius: .8rem; padding: .6rem 1rem;
+    background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; cursor: pointer;
+    box-shadow: 0 4px 14px rgba(90,162,247,.25); transition: filter .15s, transform .05s;
+  }
+  button:hover { filter: brightness(1.1); }
+  button:active { transform: scale(.98); }
+  button:disabled { opacity: .5; cursor: wait; }
+  button.ghost { background: var(--card2); color: var(--txt); box-shadow: none; border: 1px solid var(--line); }
+  #status { color: var(--muted); font-size: .88rem; min-height: 1.4em; margin: .55rem 0 1rem; }
+  #status.err { color: var(--bad); font-weight: 700; font-size: .92rem; }
+
+  /* --- cartão principal --- */
+  #live {
+    text-align: center; position: relative; overflow: hidden;
+    background: linear-gradient(180deg, var(--card2), var(--card));
+    border: 1px solid var(--line); border-radius: 1.4rem; padding: 1.4rem 1.2rem 1.2rem; margin-bottom: 1rem;
+  }
+  #live::before {
+    content: ""; position: absolute; inset: -40% 30% auto; height: 120%;
+    background: radial-gradient(closest-side, rgba(124,92,255,.12), transparent); pointer-events: none;
+  }
+  #liveLabel { font-size: .75rem; text-transform: uppercase; letter-spacing: .12em; color: var(--dim); }
+  #weight { font-size: 3.8rem; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.03em; line-height: 1.1; }
+  #weight small { font-size: 1.4rem; font-weight: 600; color: var(--muted); }
+  #liveDate { color: var(--dim); font-size: .8rem; margin-top: .15rem; }
+  #chips { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: center; margin-top: .8rem; min-height: 1.6rem; }
+  .chip {
+    font-size: .78rem; color: var(--muted); background: rgba(255,255,255,.04);
+    border: 1px solid var(--line); border-radius: 999px; padding: .22rem .65rem;
+  }
+  .chip b { color: var(--txt); font-weight: 600; }
+
+  /* --- cartões de acompanhamento --- */
+  #stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-bottom: 1rem; }
+  .stat {
+    background: var(--card); border: 1px solid var(--line); border-radius: 1rem; padding: .8rem .7rem .7rem;
+  }
+  .stat small { display: block; color: var(--dim); font-size: .72rem; text-transform: uppercase; letter-spacing: .08em; }
+  .stat b { display: block; font-size: 1.15rem; margin-top: .25rem; font-variant-numeric: tabular-nums; }
+  .stat i { font-style: normal; color: var(--dim); }
+  .up { color: var(--good); } .down { color: var(--bad); } .flat { color: var(--muted); } /* missão: ganhar peso — subir é verde! */
+
+  /* --- gráfico --- */
+  #chartbox {
+    background: var(--card); border: 1px solid var(--line); border-radius: 1.2rem;
+    padding: .9rem .7rem .6rem; margin-bottom: 1rem;
+  }
+  #periods { display: flex; gap: .35rem; margin-bottom: .5rem; flex-wrap: wrap; }
+  #periods button {
+    all: unset; cursor: pointer; font-size: .75rem; font-weight: 600; color: var(--muted);
+    padding: .3rem .6rem; border-radius: 999px; border: 1px solid var(--line);
+  }
+  #periods button.on { background: rgba(90,162,247,.16); color: var(--accent); border-color: rgba(90,162,247,.45); }
+  svg#chart { width: 100%; display: block; }
+  #chartEmpty { color: var(--dim); font-size: .85rem; text-align: center; padding: 1.6rem 0; }
+
+  /* --- histórico por mês --- */
+  .month { margin: 1.2rem 0 .3rem; display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+  .month h2 { font-size: .95rem; margin: 0; letter-spacing: -.01em; }
+  .month small { color: var(--dim); font-size: .75rem; text-align: right; }
+  ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 1rem; overflow: hidden; }
+  li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .6rem .8rem; border-bottom: 1px solid var(--line); }
+  li:last-child { border-bottom: 0; }
+  li time { color: var(--dim); font-size: .8rem; width: 4.6rem; flex: none; }
+  li strong { font-variant-numeric: tabular-nums; font-size: 1rem; }
+  li small { display: block; color: var(--muted); font-size: .74rem; }
+  li button { all: unset; cursor: pointer; color: var(--dim); font-size: .95rem; padding: .2rem .4rem; }
+  li button:hover { color: var(--bad); }
+
+  details {
+    background: var(--card); border: 1px solid var(--line); border-radius: 1rem;
+    padding: .7rem .95rem; margin: 1rem 0; color: #c6cbd2;
+  }
+  summary { cursor: pointer; font-weight: 600; color: var(--txt); }
+  details label { display: block; margin: .55rem 0 .2rem; font-size: .78rem; color: var(--muted); }
+  details input, details select {
+    font: inherit; background: var(--bg); color: var(--txt);
+    border: 1px solid var(--line); border-radius: .55rem; padding: .45rem .6rem; width: 100%;
+  }
+  .row { display: flex; gap: .5rem; flex-wrap: wrap; margin-top: .9rem; }
+  footer { color: var(--dim); font-size: .75rem; margin-top: 2rem; line-height: 1.6; }
+  #empty { text-align: center; color: var(--muted); padding: 2.5rem 0 1rem; }
+  #empty b { display: block; font-size: 2rem; margin-bottom: .4rem; }
+</style>
+</head>
+<body>
+<header>
+  <h1>⚖️ <span>Balança</span></h1>
+  <button id="btnConnect">Conectar</button>
+</header>
+<p id="status"></p>
+
+<section id="rememberedBox" hidden>
+  <div class="row" id="remembered"></div>
+</section>
+<div class="row">
+  <button id="btnScan" class="ghost">📡 Modo scanner</button>
+</div>
+
+<section id="live">
+  <div id="liveLabel">Última pesagem</div>
+  <div id="weight">—</div>
+  <div id="liveDate"></div>
+  <div id="chips"></div>
+</section>
+
+<section id="stats" hidden>
+  <div class="stat"><small>7 dias</small><b id="d7">—</b></div>
+  <div class="stat"><small>30 dias</small><b id="d30">—</b></div>
+  <div class="stat"><small>desde o início</small><b id="dAll">—</b></div>
+</section>
+
+<section id="chartbox" hidden>
+  <div id="periods">
+    <button data-days="7">7d</button>
+    <button data-days="30">30d</button>
+    <button data-days="90" class="on">90d</button>
+    <button data-days="365">1 ano</button>
+    <button data-days="0">tudo</button>
+  </div>
+  <svg id="chart" viewBox="0 0 640 240" preserveAspectRatio="none"></svg>
+  <div id="chartEmpty" hidden>Sem medições nesse período ainda 📈</div>
+</section>
+
+<div id="empty" hidden><b>⚖️</b>Conecte a balança ou adicione uma pesagem manual para começar.</div>
+
+<div id="history"></div>
+
+<details>
+  <summary>➕ Adicionar medição manual</summary>
+  <label for="addWeight">Peso (kg)</label>
+  <input id="addWeight" type="number" inputmode="decimal" step="0.01" min="0" max="500" placeholder="ex.: 74,5">
+  <label for="addTime">Data e hora</label>
+  <input id="addTime" type="datetime-local">
+  <div class="row"><button id="btnAdd">Adicionar</button></div>
+</details>
+
+<details>
+  <summary>⚙️ Perfil (usado pela balança / IMC)</summary>
+  <label for="sex">Sexo</label>
+  <select id="sex"><option value="m">Masculino</option><option value="f">Feminino</option></select>
+  <label for="age">Idade</label>
+  <input id="age" type="number" min="1" max="120">
+  <label for="height">Altura (m) — para o IMC</label>
+  <input id="height" type="number" step="0.01" min="0.5" max="2.5" placeholder="ex.: 1,75">
+  <label for="nameFilter">Filtro da balança (nome no Bluetooth) — opcional</label>
+  <input id="nameFilter" type="text" placeholder="ex.: ADV, Chipsea-BLE, OKOK…">
+  <label for="macFilter">MAC da sua balança — confirma se você escolheu o aparelho certo</label>
+  <input id="macFilter" type="text" placeholder="ex.: 78:66:a5:f9:da:32">
+  <p style="font-size:.75rem;color:var(--muted);margin:.4rem 0 0">Se preenchido, a janela de pareamento mostra só aparelhos com esse nome; e o app confere o MAC que vem nos anúncios da balança.</p>
+</details>
+
+<div class="row">
+  <button id="btnCsv" class="ghost">⬇️ Exportar CSV</button>
+  <button id="btnClear" class="ghost">🗑️ Apagar tudo</button>
+</div>
+
+<details>
+  <summary>🐞 Diagnóstico (se a balança não responder)</summary>
+  <p style="font-size:.78rem;color:var(--muted);margin:.5rem 0 .4rem">
+    Conecte, suba na balança e depois toque em copiar — me manda esse log que eu identifico o modelo.
+  </p>
+  <pre id="debugOut" style="font-size:.7rem;max-height:12rem;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:.55rem;padding:.55rem;white-space:pre-wrap;word-break:break-all">(sem eventos ainda)</pre>
+  <div class="row"><button id="btnCopy" class="ghost">📋 Copiar log</button></div>
+</details>
+
+<footer>
+  Funciona no <strong>Chrome ou Edge</strong> (Android e computador). No iPhone (Safari) o
+  Web Bluetooth não é suportado. Tudo fica salvo no seu aparelho — sem conta, sem nuvem, sem anúncio.
+</footer>
+
+<script src="protocol.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
