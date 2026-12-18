@@ -3,11 +3,12 @@
 const $ = (id) => document.getElementById(id);
 
 // ---------- estado ----------
-const LS_HIST = 'balanca.historico';
+const LS_HIST_LEGACY = 'balanca.historico'; // migração: localStorage → IndexedDB
 const LS_PROFILE = 'balanca.perfil';
 
 let history = [];
-try { history = JSON.parse(localStorage.getItem(LS_HIST) || '[]'); } catch { history = []; }
+let listMonth = null; // mês exibido na paginação do histórico
+let listKeys = [];    // meses disponíveis (recente → antigo), preenchido no renderList
 
 let state = newState();
 let device = null;
@@ -24,7 +25,7 @@ const saveProfile = () => localStorage.setItem(LS_PROFILE, JSON.stringify(profil
 // ---- impedância "placeholder": valor cravado em toda pesagem = a balança não
 // transmite BIA por broadcast. Detecta, ignora e limpa a composição falsa.
 let impPlaceholder = +(localStorage.getItem('balanca.impPh')) || null;
-(function initImp() {
+function initImp() {
   if (impPlaceholder == null) {
     const imps = history.filter((m) => m.imp != null).slice(-5).map((m) => Math.round(m.imp));
     if (imps.length >= 3 && imps.every((v) => v === imps[imps.length - 1])) impPlaceholder = imps[imps.length - 1];
@@ -40,7 +41,21 @@ let impPlaceholder = +(localStorage.getItem('balanca.impPh')) || null;
     }
     if (mudou) persist();
   }
-})();
+}
+
+// gordura estimada (fórmula de Deurenberg) sai do histórico salvo — aproximada demais;
+// continua de referência só no card principal durante a pesagem
+function stripEst() {
+  let mudou = false;
+  for (const m of history) {
+    if (m.est) {
+      m.fat = null;
+      delete m.est;
+      mudou = true;
+    }
+  }
+  if (mudou) persist();
+}
 
 // Estimativa antropométrica publicada (Deurenberg) — SEM impedância, rotulada como chute
 // (e só para pesos de humano: fórmula extrapola feio p/ objetos, vide computador -8% kkk)
@@ -78,7 +93,7 @@ function setStatus(msg, busy = false) {
   const el = $('status');
   el.textContent = msg;
   el.classList.toggle('err', /^(Falhou|Este navegador)/.test(msg));
-  $('btnConnect').disabled = busy;
+  $('btnScan').disabled = busy;
 }
 
 // ---------- log de diagnóstico ----------
@@ -96,7 +111,40 @@ const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, '0')).jo
 window.addEventListener('error', (e) => log(`ERRO global: ${e.message}`));
 window.addEventListener('unhandledrejection', (e) => log(`ERRO promise: ${e.reason}`));
 
-function persist() { localStorage.setItem(LS_HIST, JSON.stringify(history)); }
+// ---------- armazenamento: IndexedDB (localStorage estoura quota fácil) ----------
+const DB_NAME = 'balanca', DB_STORE = 'historico';
+let dbPromise = null;
+function idb() {
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve, reject) => {
+      const rq = indexedDB.open(DB_NAME, 1);
+      rq.onupgradeneeded = () => {
+        if (!rq.result.objectStoreNames.contains(DB_STORE)) rq.result.createObjectStore(DB_STORE);
+      };
+      rq.onsuccess = () => resolve(rq.result);
+      rq.onerror = () => reject(rq.error);
+    });
+  }
+  return dbPromise;
+}
+
+function persist() {
+  idb().then((db) => new Promise((resolve, reject) => {
+    const tx = db.transaction(DB_STORE, 'readwrite');
+    tx.objectStore(DB_STORE).put(history.slice(), 'todos');
+    tx.oncomplete = resolve;
+    tx.onerror = () => reject(tx.error);
+  })).catch((e) => log(`ERRO salvando: ${e && e.message}`));
+}
+
+async function loadHistory() {
+  const db = await idb();
+  return new Promise((resolve, reject) => {
+    const rq = db.transaction(DB_STORE, 'readonly').objectStore(DB_STORE).get('todos');
+    rq.onsuccess = () => resolve(rq.result || []);
+    rq.onerror = () => reject(rq.error);
+  });
+}
 
 // ---------- cartão principal + chips ----------
 function chipsHtml(m) {
@@ -131,11 +179,21 @@ function showMain(m, live) {
   if (m.fat != null || m.water != null || m.muscle != null || m.bmr || m.bone || m.visceral || bmi(m.kg)) {
     $('chips').innerHTML = chipsHtml(m);
   }
+  $('estNote').hidden = !m.est; // estimativa explícita no quadro principal
 }
 
 // ---------- leituras BLE ----------
 function showLive(r) {
   showMain({ kg: r.weight, ts: Date.now(), fat: r.fat, water: r.water, muscle: r.muscle, bmr: r.bmr, visceral: r.visceral, bone: r.bone, protein: r.protein, bodyAge: r.bodyAge, imp: r.impedance, noContact: r.noContact }, !r.locked);
+}
+
+// flash verdinho no card principal (2s) quando chega pesagem nova
+let flashTimer = null;
+function flashLive() {
+  const el = $('live');
+  el.classList.add('flash');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => el.classList.remove('flash'), 2000);
 }
 
 function saveReading(r) {
@@ -146,10 +204,10 @@ function saveReading(r) {
   saveReading._last = ts;
   history.push({
     ts, kg: +r.weight.toFixed(2),
-    fat: r.fat ?? null, water: r.water ?? null, muscle: r.muscle ?? null,
+    fat: r.est ? null : (r.fat ?? null), water: r.water ?? null, muscle: r.muscle ?? null,
     bmr: r.bmr ?? null, visceral: r.visceral ?? null, bone: r.bone ?? null,
     protein: r.protein ?? null, imp: r.impedance ?? null,
-    est: r.est ?? null, noBia: r.impFixed ?? false,
+    noBia: r.impFixed ?? false,
   });
   persist();
   render();
@@ -193,15 +251,28 @@ function renderChart() {
   if (max - min < 1) { min -= 0.5; max += 0.5; }
   min = Math.floor(min); max = Math.ceil(max);
 
-  const x = (i) => PAD.l + (i * (W - PAD.l - PAD.r)) / (pts.length - 1);
+  // eixo X proporcional ao tempo real (não ao índice da medição): pesagens no
+  // mesmo dia não esticam a escala
+  const t0 = pts[0].ts;
+  const span = (pts[pts.length - 1].ts - t0) || 1;
+  const x = (ts) => PAD.l + ((ts - t0) * (W - PAD.l - PAD.r)) / span;
   const y = (v) => H - PAD.b - ((v - min) * (H - PAD.t - PAD.b)) / (max - min);
-  const line = pts.map((p, i) => `${x(i).toFixed(1)},${y(p.kg).toFixed(1)}`).join(' ');
+  const line = pts.map((p) => `${x(p.ts).toFixed(1)},${y(p.kg).toFixed(1)}`).join(' ');
+
+  // média móvel (janela 5): tendência sem o ruído de cada pesagem avulsa
+  const trend = pts.map((_, i) => {
+    const a = Math.max(0, i - 2), b = Math.min(pts.length - 1, i + 2);
+    let s = 0;
+    for (let j = a; j <= b; j++) s += pts[j].kg;
+    return s / (b - a + 1);
+  });
+  const trendLine = trend.map((v, i) => `${x(pts[i].ts).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
 
   // marcas de tempo no eixo (início, meio, fim)
-  const label = (i, anchor) => {
-    const d = new Date(pts[i].ts);
-    const txt = d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
-    return `<text x="${x(i)}" y="${H - 6}" fill="#6b7280" font-size="11" text-anchor="${anchor}">${txt}</text>`;
+  const mid = Math.floor((pts.length - 1) / 2);
+  const label = (ts, anchor) => {
+    const txt = new Date(ts).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' });
+    return `<text x="${x(ts).toFixed(1)}" y="${H - 6}" fill="#6b7280" font-size="11" text-anchor="${anchor}">${txt}</text>`;
   };
 
   svg.innerHTML =
@@ -209,13 +280,15 @@ function renderChart() {
       <stop offset="0" stop-color="#5aa2f7" stop-opacity=".25"/>
       <stop offset="1" stop-color="#5aa2f7" stop-opacity="0"/>
     </linearGradient></defs>` +
+    `<polyline fill="none" stroke="#7c5cff" stroke-width="1.5" stroke-dasharray="5 4" opacity=".9" points="${trendLine}"><title>média móvel — tendência</title></polyline>` +
     `<polyline fill="none" stroke="#5aa2f7" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" points="${line}"/>` +
-    `<polygon fill="url(#fill)" points="${x(0)},${y(min)} ${line} ${x(pts.length - 1)},${y(min)}"/>` +
-    pts.map((p, i) =>
-      `<circle cx="${x(i).toFixed(1)}" cy="${y(p.kg).toFixed(1)}" r="3" fill="#14171e" stroke="#5aa2f7" stroke-width="2"><title>${new Date(p.ts).toLocaleString('pt-BR')} — ${fmtKg(p.kg)} kg</title></circle>`).join('') +
+    `<polygon fill="url(#fill)" points="${x(pts[0].ts).toFixed(1)},${y(min)} ${line} ${x(pts[pts.length - 1].ts).toFixed(1)},${y(min)}"/>` +
+    pts.map((p) =>
+      `<circle cx="${x(p.ts).toFixed(1)}" cy="${y(p.kg).toFixed(1)}" r="3" fill="#14171e" stroke="#5aa2f7" stroke-width="2"><title>${new Date(p.ts).toLocaleString('pt-BR')} — ${fmtKg(p.kg)} kg</title></circle>`).join('') +
+    `<text x="${PAD.l}" y="${PAD.t + 2}" fill="#7c5cff" font-size="10">- - média</text>` +
     `<text x="${W - PAD.r}" y="${y(max) + 12}" fill="#9aa3ad" font-size="11" text-anchor="end">${fmtKg(max)}</text>` +
     `<text x="${W - PAD.r}" y="${y(min) - 4}" fill="#9aa3ad" font-size="11" text-anchor="end">${fmtKg(min)}</text>` +
-    label(0, 'start') + label(Math.floor((pts.length - 1) / 2), 'middle') + label(pts.length - 1, 'end');
+    label(pts[0].ts, 'start') + label(pts[mid].ts, 'middle') + label(pts[pts.length - 1].ts, 'end');
 }
 
 // ---------- histórico agrupado por mês ----------
@@ -237,53 +310,51 @@ function renderList() {
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key).push(m);
   }
-  const keysAsc = [...groups.keys()];
-  const prevAvg = new Map();
-  for (let i = 0; i < keysAsc.length; i++) {
-    if (i === 0) continue;
-    const g = groups.get(keysAsc[i - 1]);
-    prevAvg.set(keysAsc[i], g.reduce((s, m) => s + m.kg, 0) / g.length);
+  listKeys = [...groups.keys()].reverse(); // recente → antigo
+  if (!listMonth || !groups.has(listMonth)) listMonth = listKeys[0]; // mais recente por default
+  const idx = listKeys.indexOf(listMonth);
+  const entries = groups.get(listMonth).slice().reverse(); // recentes primeiro
+  const avg = entries.reduce((s, m) => s + m.kg, 0) / entries.length;
+  const d = new Date(entries[0].ts);
+  const monthName = cap(d.toLocaleDateString('pt-BR', MONTH_FMT));
+
+  let sub = `média ${fmtKg(avg)} kg · ${entries.length} ${entries.length > 1 ? 'medições' : 'medição'}`;
+  if (idx + 1 < listKeys.length) { // mês anterior (mais antigo)
+    const g = groups.get(listKeys[idx + 1]);
+    const ref = g.reduce((s, m) => s + m.kg, 0) / g.length;
+    const diff = avg - ref;
+    const cls = Math.abs(diff) < 0.05 ? 'flat' : diff < 0 ? 'down' : 'up';
+    const arrow = cls === 'down' ? '↓' : cls === 'up' ? '↑' : '±';
+    sub += ` · <span class="${cls}">${arrow} ${fmtKg(Math.abs(diff))} kg</span> vs mês anterior`;
   }
 
-  for (const key of [...groups.keys()].reverse()) {
-    const entries = groups.get(key).slice().reverse(); // recentes primeiro
-    const avg = entries.reduce((s, m) => s + m.kg, 0) / entries.length;
-    const d = new Date(entries[0].ts);
-    const monthName = cap(d.toLocaleDateString('pt-BR', MONTH_FMT));
+  // paginação por mês: setas grandes ‹ (mais antigo) › (mais recente)
+  const head = document.createElement('div');
+  head.className = 'monthNav';
+  head.innerHTML =
+    `<button class="navArrow" data-nav="older" ${idx + 1 >= listKeys.length ? 'hidden' : ''} aria-label="mês mais antigo">‹</button>` +
+    `<div class="mHead"><h2>${monthName}</h2><small>${sub}</small></div>` +
+    `<button class="navArrow" data-nav="newer" ${idx === 0 ? 'hidden' : ''} aria-label="mês mais recente">›</button>`;
+  box.appendChild(head);
 
-    let sub = `média ${fmtKg(avg)} kg · ${entries.length} medição${entries.length > 1 ? 'ões' : ''}`;
-    const ref = prevAvg.get(key);
-    if (ref != null) {
-      const diff = avg - ref;
-      const cls = Math.abs(diff) < 0.05 ? 'flat' : diff < 0 ? 'down' : 'up';
-      const arrow = cls === 'down' ? '↓' : cls === 'up' ? '↑' : '±';
-      sub += ` · <span class="${cls}">${arrow} ${fmtKg(Math.abs(diff))} kg</span> vs mês anterior`;
-    }
-
-    const h = document.createElement('div');
-    h.className = 'month';
-    h.innerHTML = `<h2>${monthName}</h2><small>${sub}</small>`;
-    box.appendChild(h);
-
-    const ul = document.createElement('ul');
-    for (const m of entries) {
-      const li = document.createElement('li');
-      const extras = [
-        m.fat != null && `G ${m.est ? '~' : ''}${fmtKg(m.fat)}%${m.est ? '*' : ''}`,
-        m.muscle != null && `M ${fmtKg(m.muscle)}%`,
-        m.imp != null && `Z ${fmtKg(m.imp)} Ω`,
-      ].filter(Boolean).join(' · ');
-      li.innerHTML =
-        `<time>${d0(m.ts)}</time>` +
-        `<span style="flex:1"><strong>${fmtKg(m.kg)} kg</strong>${extras ? `<small>${extras}</small>` : ''}</span>` +
-        `<button data-i="${history.indexOf(m)}" title="apagar" aria-label="apagar">✕</button>`;
-      ul.appendChild(li);
-    }
-    box.appendChild(ul);
+  const ul = document.createElement('ul');
+  for (const m of entries) {
+    const li = document.createElement('li');
+    const extras = [
+      m.fat != null && `G ${fmtKg(m.fat)}%`,
+      m.muscle != null && `M ${fmtKg(m.muscle)}%`,
+      m.imp != null && `Z ${fmtKg(m.imp)} Ω`,
+    ].filter(Boolean).join(' · ');
+    li.innerHTML =
+      `<time>${d0(m.ts)}</time>` +
+      `<span style="flex:1"><strong>${fmtKg(m.kg)} kg</strong>${extras ? `<small>${extras}</small>` : ''}</span>` +
+      `<button data-i="${history.indexOf(m)}" title="apagar" aria-label="apagar">✕</button>`;
+    ul.appendChild(li);
   }
+  box.appendChild(ul);
 }
 
-const d0 = (ts) => new Date(ts).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+const d0 = (ts) => new Date(ts).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 // ---------- render geral ----------
 function render() {
@@ -295,6 +366,7 @@ function render() {
     $('weight').innerHTML = '—';
     $('liveDate').textContent = '';
     $('chips').innerHTML = '';
+    $('estNote').hidden = true;
   }
   $('stats').hidden = !latest;
   $('chartbox').hidden = !latest;
@@ -494,7 +566,7 @@ function onNotify(e) {
 }
 
 function onDisconnect() {
-  setStatus('Desconectado. Toque em "Conectar" para pesar de novo.');
+  setStatus('Desconectado. Toque em 📡 Scanner para pesar de novo.');
 }
 
 // --- processa um anúncio recebido (qualquer fonte) ---
@@ -549,22 +621,25 @@ function handleAdvertisement(e, tag) {
 
     log(`OKOK broadcast ${r.src}: ${r.weight} kg${r.impedance != null ? `, Z=${r.impedance} Ω` : ''}${r.fat != null ? `, gordura ${r.est ? '~' : ''}${r.fat}%${r.est ? ' (estimativa)' : ''}` : ''}`);
     showLive(r);
+    flashLive(); // verdinho por 2s
     saveReading(r);
   }
 }
 
 // --- modo scanner: escuta TODOS os anúncios e acha a balança pelo MAC, sem janela ---
 let scanner = null;
+let scanHandler = null;
 async function startScan() {
   if (scanner) { // liga/desliga
     try { scanner.stop(); } catch {}
     scanner = null;
-    setStatus('Scanner desligado.');
+    if (scanHandler) navigator.bluetooth.removeEventListener('advertisementreceived', scanHandler);
+    setStatus('📡 Scanner desligado.');
     return;
   }
   if (!navigator.bluetooth.requestLEScan) {
     log('requestLEScan indisponível — requer flag experimental');
-    setStatus('⚠ Modo scanner precisa do flag experimental: abra chrome://flags/#enable-experimental-web-platform-features no Chrome, ative e reinicie. Ou use o botão Conectar.');
+    setStatus('⚠ Modo scanner precisa do flag experimental: abra chrome://flags/#enable-experimental-web-platform-features no Chrome, ative e reinicie. Ou use o botão ⌁ Conectar aparelho (GATT).');
     return;
   }
   try {
@@ -572,14 +647,15 @@ async function startScan() {
     log(`scanner ligado — procurando MAC ${profile.mac || 'não configurado'}`);
     setStatus('📡 Escutando tudo… suba na balança! (aqui ela é achada pelo MAC, sem escolher nada)');
     startSession._ok = false;
-    navigator.bluetooth.addEventListener('advertisementreceived', (e) => {
+    scanHandler = (e) => {
       // filtra: só processa anúncios que trazem o MAC da balança do usuário
       const seu = (profile.mac || '').trim().toLowerCase();
       const mac = okokC0Mac(e.manufacturerData);
       if (seu && mac && mac !== seu) return; // ruído de outros aparelhos
       if (!seu && !mac) return; // sem MAC configurado e sem MAC no frame → ignora
       handleAdvertisement(e, 'scan');
-    });
+    };
+    navigator.bluetooth.addEventListener('advertisementreceived', scanHandler);
   } catch (err) {
     log(`scanner falhou: ${err.message || err}`);
     setStatus('Falhou: ' + (err.message || err));
@@ -587,7 +663,7 @@ async function startScan() {
 }
 
 // ---------- ações ----------
-$('btnConnect').addEventListener('click', connect);
+$('btnGatt').addEventListener('click', connect);
 $('btnScan').addEventListener('click', startScan);
 
 $('btnAdd').addEventListener('click', () => {
@@ -600,6 +676,14 @@ $('btnAdd').addEventListener('click', () => {
 });
 
 $('history').addEventListener('click', (e) => {
+  const nav = e.target.closest('button[data-nav]');
+  if (nav) { // paginação do histórico por mês
+    const i = listKeys.indexOf(listMonth);
+    if (nav.dataset.nav === 'older' && i < listKeys.length - 1) listMonth = listKeys[i + 1];
+    if (nav.dataset.nav === 'newer' && i > 0) listMonth = listKeys[i - 1];
+    renderList();
+    return;
+  }
   const btn = e.target.closest('button[data-i]');
   if (!btn) return;
   if (!confirm('Apagar esta medição?')) return;
@@ -650,10 +734,36 @@ for (const [id, key] of [['sex', 'sex'], ['age', 'age'], ['height', 'height'], [
 // campo manual: pré-preenche com agora
 $('addTime').value = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
-render();
-setStatus('Toque em "Conectar" e suba na balança. 😄');
-refreshRemembered();
-log(`navegador: ${navigator.userAgent}`);
+// boot: carrega o histórico do IndexedDB (migra do localStorage na 1ª visita),
+// então renderiza e liga o scanner
+(async function boot() {
+  try {
+    const dados = await loadHistory();
+    history.splice(0, history.length, ...dados);
+  } catch (e) {
+    log(`IndexedDB indisponível (${e && e.message || e})`);
+  }
+  try {
+    const legado = JSON.parse(localStorage.getItem(LS_HIST_LEGACY) || '[]');
+    if (Array.isArray(legado) && legado.length && !history.length) {
+      history.push(...legado);
+      persist();
+      localStorage.removeItem(LS_HIST_LEGACY);
+      log(`migradas ${legado.length} medições do localStorage p/ IndexedDB`);
+    }
+  } catch { /* sem legado */ }
+
+  initImp();
+  stripEst();
+  render();
+  refreshRemembered();
+  log(`navegador: ${navigator.userAgent}`);
+
+  // abre já escutando: na 1ª visita o Chrome pede permissão de scan uma única vez;
+  // depois disso o app abre escutando direto. Sem suporte → botão 📡 no topo.
+  if (navigator.bluetooth?.requestLEScan) startScan();
+  else setStatus('Toque em 📡 Scanner e suba na balança. 😄');
+})();
 
 // service worker: app instalável e offline
 if ('serviceWorker' in navigator) {
