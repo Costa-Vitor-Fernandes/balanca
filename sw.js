@@ -1,5 +1,5 @@
 // sw.js — cache do app inteiro para funcionar offline / instalar como PWA
-const CACHE = 'balanca-v17';
+const CACHE = 'balanca-v18';
 const ASSETS = [
   './',
   './index.html',
@@ -21,17 +21,19 @@ self.addEventListener('activate', (e) => {
   );
 });
 
-// cache-first: depois da primeira visita funciona 100% offline
+// rede-primeiro: online sempre roda a versão nova (nunca mais mistura de versão
+// com cache velho); cache só entra como reserva quando está offline
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   e.respondWith(
-    caches.match(e.request, { ignoreSearch: true })
-      .then((hit) => hit || fetch(e.request).then((res) => {
+    fetch(e.request)
+      .then((res) => {
         if (res.ok && new URL(e.request.url).origin === self.location.origin) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(e.request, copy));
         }
         return res;
-      })),
+      })
+      .catch(() => caches.match(e.request, { ignoreSearch: true })),
   );
 });
