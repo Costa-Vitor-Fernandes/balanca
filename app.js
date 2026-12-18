@@ -93,7 +93,7 @@ function setStatus(msg, busy = false) {
   const el = $('status');
   el.textContent = msg;
   el.classList.toggle('err', /^(Falhou|Este navegador)/.test(msg));
-  $('btnScan').disabled = busy;
+  $('btnConnect').disabled = busy;
 }
 
 // ---------- log de diagnóstico ----------
@@ -566,7 +566,7 @@ function onNotify(e) {
 }
 
 function onDisconnect() {
-  setStatus('Desconectado. Toque em 📡 Scanner para pesar de novo.');
+  setStatus('Desconectado. Toque em "Conectar" para pesar de novo.');
 }
 
 // --- processa um anúncio recebido (qualquer fonte) ---
@@ -639,7 +639,7 @@ async function startScan() {
   }
   if (!navigator.bluetooth.requestLEScan) {
     log('requestLEScan indisponível — requer flag experimental');
-    setStatus('⚠ Modo scanner precisa do flag experimental: abra chrome://flags/#enable-experimental-web-platform-features no Chrome, ative e reinicie. Ou use o botão ⌁ Conectar aparelho (GATT).');
+    setStatus('⚠ Modo scanner precisa do flag experimental: abra chrome://flags/#enable-experimental-web-platform-features no Chrome, ative e reinicie. Ou use o botão Conectar.');
     return;
   }
   try {
@@ -663,7 +663,7 @@ async function startScan() {
 }
 
 // ---------- ações ----------
-$('btnGatt').addEventListener('click', connect);
+$('btnConnect').addEventListener('click', connect);
 $('btnScan').addEventListener('click', startScan);
 
 $('btnAdd').addEventListener('click', () => {
@@ -758,11 +758,7 @@ $('addTime').value = new Date(Date.now() - new Date().getTimezoneOffset() * 6000
   render();
   refreshRemembered();
   log(`navegador: ${navigator.userAgent}`);
-
-  // abre já escutando: na 1ª visita o Chrome pede permissão de scan uma única vez;
-  // depois disso o app abre escutando direto. Sem suporte → botão 📡 no topo.
-  if (navigator.bluetooth?.requestLEScan) startScan();
-  else setStatus('Toque em 📡 Scanner e suba na balança. 😄');
+  setStatus('Toque em "Conectar" e suba na balança. 😄');
 })();
 
 // service worker: app instalável e offline
