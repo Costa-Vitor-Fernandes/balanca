@@ -1,5 +1,5 @@
 // sw.js — cache do app inteiro para funcionar offline / instalar como PWA
-const CACHE = 'balanca-v16';
+const CACHE = 'balanca-v17';
 const ASSETS = [
   './',
   './index.html',
