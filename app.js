@@ -639,7 +639,7 @@ async function startScan() {
   }
   if (!navigator.bluetooth.requestLEScan) {
     log('requestLEScan indisponível — requer flag experimental');
-    setStatus('⚠ Modo scanner precisa do flag experimental: abra chrome://flags/#enable-experimental-web-platform-features no Chrome, ative e reinicie. Ou use o botão ⌁ Conectar aparelho (GATT).');
+    setStatus('⚠ Modo scanner precisa do flag experimental: abra chrome://flags/#enable-experimental-web-platform-features no Chrome, ative e reinicie.');
     return;
   }
   try {
@@ -673,7 +673,7 @@ async function startScan() {
 }
 
 // ---------- ações ----------
-$('btnGatt').addEventListener('click', connect);
+$('btnScan').addEventListener('click', startScan);
 $('btnScan').addEventListener('click', startScan);
 
 $('btnAdd').addEventListener('click', () => {

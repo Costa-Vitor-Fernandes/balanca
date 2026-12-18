@@ -69,8 +69,12 @@
   .chip b { color: var(--txt); font-weight: 600; }
   #estNote { color: #fbbf24; font-size: .78rem; margin-top: .55rem; line-height: 1.45; }
   #estNote b { color: #fde68a; }
-  #live { transition: border-color .4s, box-shadow .4s; }
-  #live.flash { border-color: var(--good); box-shadow: 0 0 20px rgba(52, 211, 153, .3); }
+  #live { transition: background .4s, border-color .4s, box-shadow .4s; }
+  #live.flash {
+    background: linear-gradient(180deg, rgba(52, 211, 153, .22), rgba(52, 211, 153, .07));
+    border-color: var(--good);
+    box-shadow: 0 0 26px rgba(52, 211, 153, .35);
+  }
 
   /* --- cartões de acompanhamento --- */
   #stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-bottom: 1rem; }
@@ -145,9 +149,6 @@
 <section id="rememberedBox" hidden>
   <div class="row" id="remembered"></div>
 </section>
-<div class="row">
-  <button id="btnGatt" class="ghost" title="Para balanças que conectam por GATT (Chipsea, FITINDEX, QN…). A maioria das OKOK funciona só com o scanner acima.">⌁ Conectar aparelho (GATT)</button>
-</div>
 
 <section id="live">
   <div id="liveLabel">Última pesagem</div>

@@ -1,6 +1,6 @@
 // sw.js — cache do app inteiro para funcionar offline / instalar como PWA
 // v19: pacote scanner+IndexedDB reaplicado; rede-primeiro mantido (lição do #4)
-const CACHE = 'balanca-v19';
+const CACHE = 'balanca-v21';
 const ASSETS = [
   './',
   './index.html',
