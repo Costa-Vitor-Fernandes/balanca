@@ -67,10 +67,6 @@
     border: 1px solid var(--line); border-radius: 999px; padding: .22rem .65rem;
   }
   .chip b { color: var(--txt); font-weight: 600; }
-  #estNote { color: #fbbf24; font-size: .78rem; margin-top: .55rem; line-height: 1.45; }
-  #estNote b { color: #fde68a; }
-  #live { transition: border-color .4s, box-shadow .4s; }
-  #live.flash { border-color: var(--good); box-shadow: 0 0 20px rgba(52, 211, 153, .3); }
 
   /* --- cartões de acompanhamento --- */
   #stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6rem; margin-bottom: 1rem; }
@@ -97,23 +93,13 @@
   #chartEmpty { color: var(--dim); font-size: .85rem; text-align: center; padding: 1.6rem 0; }
 
   /* --- histórico por mês --- */
-  .monthNav { display: flex; align-items: center; gap: .6rem; margin: 1.4rem 0 .4rem; }
-  .mHead { flex: 1; min-width: 0; }
-  .mHead h2 { font-size: 1rem; margin: 0; letter-spacing: -.01em; }
-  .mHead small { color: var(--dim); font-size: .75rem; }
-  .navArrow {
-    all: unset; cursor: pointer; user-select: none; flex: none;
-    width: 2.8rem; height: 2.8rem; border-radius: 999px;
-    background: var(--card2); border: 1px solid var(--line); color: var(--accent);
-    font-size: 1.6rem; line-height: 1; text-align: center;
-    display: inline-flex; align-items: center; justify-content: center;
-  }
-  .navArrow:hover { filter: brightness(1.2); }
-  .navArrow:active { transform: scale(.93); }
+  .month { margin: 1.2rem 0 .3rem; display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
+  .month h2 { font-size: .95rem; margin: 0; letter-spacing: -.01em; }
+  .month small { color: var(--dim); font-size: .75rem; text-align: right; }
   ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 1rem; overflow: hidden; }
   li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .6rem .8rem; border-bottom: 1px solid var(--line); }
   li:last-child { border-bottom: 0; }
-  li time { color: var(--dim); font-size: .78rem; width: 5.9rem; flex: none; }
+  li time { color: var(--dim); font-size: .8rem; width: 4.6rem; flex: none; }
   li strong { font-variant-numeric: tabular-nums; font-size: 1rem; }
   li small { display: block; color: var(--muted); font-size: .74rem; }
   li button { all: unset; cursor: pointer; color: var(--dim); font-size: .95rem; padding: .2rem .4rem; }
@@ -154,7 +140,6 @@
   <div id="weight">—</div>
   <div id="liveDate"></div>
   <div id="chips"></div>
-  <div id="estNote" hidden>🧮 gordura é <b>estimativa</b> — fórmula de Deurenberg (peso + altura + idade), não medição da balança</div>
 </section>
 
 <section id="stats" hidden>
