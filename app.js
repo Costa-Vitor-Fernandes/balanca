@@ -582,7 +582,13 @@ async function startScan() {
     });
   } catch (err) {
     log(`scanner falhou: ${err.message || err}`);
-    setStatus('Falhou: ' + (err.message || err));
+    if (/blocked by user/i.test(String(err && err.message))) {
+      setStatus('🔒 A permissão de scan do site ficou BLOQUEADA no Chrome. Toque no ⓘ ao lado do endereço → Permissões → Bluetooth → Permitir (ou ⋮ Configurações → Configurações do site → este site). NÃO use "Limpar e redefinir" — apaga o histórico.');
+    } else if (/user activation|gesture/i.test(String(err && err.message))) {
+      setStatus('O scanner precisa de um toque seu no botão 📡 pra liberar a permissão do Chrome.');
+    } else {
+      setStatus('Falhou: ' + (err.message || err));
+    }
   }
 }
 
